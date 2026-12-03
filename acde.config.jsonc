@@ -15,7 +15,9 @@
     "entry": "server.ts",
     "port": 12345,
     "files": [
-      "public/runtime/runtime-fixed-upstream.tar.gz",
+      "public/runtime/runtime-fixed-upstream.tar.gz.part00",
+      "public/runtime/runtime-fixed-upstream.tar.gz.part01",
+      "public/runtime/runtime-fixed-upstream.tar.gz.part02",
       "public/runtime/postgresql-16.4.0-linux-amd64.txz",
       "public/runtime/node-v24.21.0-linux-x64.tar.xz",
       "public/runtime/tianji-linux-native.tar.gz",

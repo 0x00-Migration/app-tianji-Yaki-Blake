@@ -1,3 +1,0 @@
-public/runtime/*.tar.gz filter=lfs diff=lfs merge=lfs -text
-public/runtime/*.tar.xz filter=lfs diff=lfs merge=lfs -text
-public/runtime/*.txz filter=lfs diff=lfs merge=lfs -text

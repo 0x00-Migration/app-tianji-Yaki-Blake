@@ -2,7 +2,8 @@ import { test, expect } from 'bun:test'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHandler, persistentSecret, verifyArchive, TianjiRuntime } from './runtime'
+import { createHandler, persistentSecret, verifyArchive, assembleArchive, TianjiRuntime } from './runtime'
+import { createHash } from 'node:crypto'
 
 test('persistent secret is random, stable, and rejects corrupted saved data', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'tianji-secret-'))
@@ -24,6 +25,27 @@ test('archive verification blocks mismatched bytes', async () => {
     await writeFile(path, 'abc')
     await verifyArchive(path, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
     await expect(verifyArchive(path, '0'.repeat(64))).rejects.toThrow('SHA256 mismatch')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('numbered parts reassemble to the exact archive and reject corruption', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tianji-parts-'))
+  try {
+    const payload = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyz')
+    const digest = createHash('sha256').update(payload).digest('hex')
+    const name = 'bundle.tar.gz'
+    await writeFile(join(dir, `${name}.part00`), payload.subarray(0, 20))
+    await writeFile(join(dir, `${name}.part01`), payload.subarray(20))
+    const target = join(dir, 'reassembled')
+    await assembleArchive(dir, name, digest, 2, target)
+    expect(await readFile(target)).toEqual(payload)
+    await writeFile(join(dir, `${name}.part01`), 'corrupted')
+    await expect(assembleArchive(dir, name, digest, 2, target)).rejects.toThrow('SHA256 mismatch')
+    const single = 'single.tar.gz'
+    const singleTarget = join(dir, 'single-reassembled')
+    await writeFile(join(dir, single), payload)
+    await assembleArchive(dir, single, digest, 0, singleTarget)
+    expect(await readFile(singleTarget)).toEqual(payload)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

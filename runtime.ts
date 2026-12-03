@@ -1,16 +1,19 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream } from 'node:fs'
+import { createReadStream, createWriteStream } from 'node:fs'
 import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 
 type Child = ReturnType<typeof Bun.spawn>
+// The large upstream archive exceeds GitHub's 100 MB single-file limit, so it is
+// stored as numbered parts that reassemble to the exact original bytes. `parts`
+// is the count of sibling .partNN files; they are concatenated before extraction.
 export const archives = [
-  ['runtime-fixed-upstream.tar.gz', '9aeb884c45bad1fc2c12e135a7853a75577ddcbdac1b9aa5369f1854afbc5e1a', 'app'],
-  ['postgresql-16.4.0-linux-amd64.txz', 'd24cafae863e1ba9502bdc27942661391748ce60345725e7a15429be637fc8b6', 'postgres'],
-  ['node-v24.21.0-linux-x64.tar.xz', '447770750f42e5fb00442e48e6b30fe97e980539c6398d09e1cf132c2720cfac', 'node'],
-  ['tianji-linux-native.tar.gz', '64e4ee356a6c27513767349b6a2589d12c09d8a3d2347eb81e9352f4faa29061', 'native'],
-  ['private-openssl3.tar.gz', '03426b005570339c3eef35e0b3691204342bf119e4683ce3f3dde563d45fe78a', 'openssl'],
+  ['runtime-fixed-upstream.tar.gz', '9aeb884c45bad1fc2c12e135a7853a75577ddcbdac1b9aa5369f1854afbc5e1a', 'app', 3],
+  ['postgresql-16.4.0-linux-amd64.txz', 'd24cafae863e1ba9502bdc27942661391748ce60345725e7a15429be637fc8b6', 'postgres', 0],
+  ['node-v24.21.0-linux-x64.tar.xz', '447770750f42e5fb00442e48e6b30fe97e980539c6398d09e1cf132c2720cfac', 'node', 0],
+  ['tianji-linux-native.tar.gz', '64e4ee356a6c27513767349b6a2589d12c09d8a3d2347eb81e9352f4faa29061', 'native', 0],
+  ['private-openssl3.tar.gz', '03426b005570339c3eef35e0b3691204342bf119e4683ce3f3dde563d45fe78a', 'openssl', 0],
 ] as const
 // Files outside the archives that upstream reads relative to its app root.
 export const support = [
@@ -23,6 +26,32 @@ export async function verifyArchive(path: string, expected: string) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(path)) hash.update(chunk)
   if (hash.digest('hex') !== expected) throw new Error(`Archive SHA256 mismatch: ${path}`)
+}
+
+// Reconnect numbered parts into the original archive at `target`, then verify the
+// combined SHA256. Parts are streamed, never buffered whole in memory.
+export async function assembleArchive(resources: string, name: string, digest: string, parts: number, target: string) {
+  if (parts <= 0) {
+    const source = join(resources, name)
+    await verifyArchive(source, digest)
+    await copyFile(source, target)
+    return
+  }
+  const output = createWriteStream(target)
+  try {
+    for (let i = 0; i < parts; i++) {
+      const part = join(resources, `${name}.part${String(i).padStart(2, '0')}`)
+      for await (const chunk of createReadStream(part)) output.write(chunk)
+    }
+    await new Promise<void>((resolve, reject) => {
+      output.end(() => resolve())
+      output.once('error', reject)
+    })
+  } catch (error) {
+    output.destroy()
+    throw error
+  }
+  await verifyArchive(target, digest)
 }
 
 export async function persistentSecret(path: string): Promise<string> {
@@ -132,12 +161,13 @@ export class TianjiRuntime {
       const staging = `${root}.tmp`
       await rm(staging, { recursive: true, force: true })
       await mkdir(staging, { recursive: true, mode: 0o700 })
-      for (const [file, digest, folder] of archives) {
-        const archive = join(this.resources, file)
-        await verifyArchive(archive, digest)
+      for (const [file, digest, folder, parts] of archives) {
+        const archive = join(staging, '.assembled-' + file)
+        await assembleArchive(this.resources, file, digest, parts, archive)
         const destination = join(staging, folder)
         await mkdir(destination)
         await this.run('extract', ['tar', '-xf', archive, '-C', destination], process.env)
+        await rm(archive, { force: true })
       }
       for (const [file, digest, target] of support) {
         const source = join(this.resources, file)
