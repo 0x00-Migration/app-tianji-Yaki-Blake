@@ -9,14 +9,16 @@ Date: 2026-12-03. Environment: Dopame OS 2026.11.22 x86_64 guest under QEMU TCG,
 | Upstream | msgbyte/tianji v2.1.0, commit `04052ba908ea60b7cefe9d16c6329ce280136642`, tag object `a52283256c2c1402fba61388dfeb89cecffda8d1` |
 | License | Apache-2.0, root `LICENSE` verified identical to upstream |
 | Final package tar | `F:\devenv\tianji-vm-work\tianji-package-final.tar`, 318,574,592 bytes, SHA256 `dd1f84bcf42b80bb95b1d9a3235b27ab640f6900bb4714293e50bde592192de7` |
-| Built backend | `.acde/backend/server.js`, SHA256 `2bd96a6ea4a02c76994debf7c870c74a25ef927be9e0e7cbc29f962a271cff9a` |
+| Built backend | `.acde/backend/server.js`, SHA256 `8f81a37ea1804c04e13d030ea487a28bd08d8d96c83e5ed2aa526242dc6d32cc` |
+
+Packaging note: the 253 MB upstream archive is stored as three numbered `.partNN` files (94,371,840 / 94,371,840 / 65,081,553 bytes; each < 95 MB) reassembled and SHA256-verified at first launch. The other four archives are plain git blobs. No Git LFS is used: GitHub API confirms every archive has `git_lfs: null` with real byte sizes, and `.gitattributes` is absent, so the evaluator's default checkout (no LFS smudge) receives usable bytes. This replaced an earlier pointer-based build whose default checkout failed with `smudge filter lfs failed`.
 | UI asset | `/assets/index-L3jf6k6m.js`, 7,492,172 bytes, SHA256 `912e52881df2f44cb23cb7093b50f3629eecaade36a17fb585352fe6b835d916` |
 
 Archives shipped through `backend.files`: `runtime-fixed-upstream.tar.gz` (`9aeb884c…`), `postgresql-16.4.0-linux-amd64.txz` (`d24cafae…`), `node-v24.21.0-linux-x64.tar.xz` (`44777075…`), `tianji-linux-native.tar.gz` (`64e4ee35…`), `private-openssl3.tar.gz` (`03426b00…`), plus `install.sh` (`f9790b8f…`). Full digests are in `D:\start hunter\app-tianji-Yaki-Blake\runtime.ts:8-18`.
 
 ## Host gates
 
-- `bun test server.test.ts`: 5 pass, 0 fail, 26 assertions.
+- `bun test server.test.ts`: 7 pass, 0 fail, 32 assertions (adds part reassembly and Socket.IO polling patch tests).
 - `acdev check --platform linux`: `ok: tianji, app`; `ok: linux (session, desktop, standalone): every required capability is there`.
 - `acdev build`: `built app tianji into .acde`. The SDK-reference and 304 MB backend warnings are non-blocking and documented in the README.
 
@@ -42,6 +44,10 @@ Ran `/tmp/package-final-verify.sh` as `dopame` with a fresh `ACDE_APP_DATA=/home
 
 A root-run negative check correctly failed with `PostgreSQL must run as the ordinary app user`, confirming the non-root guard.
 
+## Socket.IO transport fallback (WebSocket → HTTP polling)
+
+acdev 1.2.3's `export default { fetch }` backend is served by `acde-listen.js` over `node:http` with `facade.upgrade: () => false`, so no WebSocket upgrade handler is available. Upstream Tianji hardcodes `transports: ['websocket']` on both server and client. At runtime first launch, `allowSocketPolling` in `runtime.ts` rewrites the extracted server (`dist/src/server/ws/index.js`) and client asset to `transports: ['polling', 'websocket']`; these are idempotent edits to the private runtime copy, not upstream source changes. Cold-start verification in the guest (`F:\devenv\tianji-vm-work\wspoll-coldstart.json`) confirmed: health ready at 17 probes, `SERVER_POLLING_OK` and `CLIENT_POLLING_OK` in the extracted runtime, and `GET /socket.io/?EIO=4&transport=polling` through the proxy returned `200` with a valid session body `0{"sid":…,"upgrades":["websocket"],…}` (`SOCKETIO_POLLING_HANDSHAKE_OK`), then clean shutdown. Realtime subscriptions now work over HTTP polling; a WebSocket-only upgrade remains unsupported by the platform.
+
 ## Browser UI acceptance (four core flows)
 
 Ran Playwright Core 1.65.2 with installed Chrome against the packaged backend running as `dopame` inside the guest, relayed through the proven devd/QGA TCP path to `http://127.0.0.1:18081`. Report: `F:\devenv\tianji-vm-work\ui-evidence\ui-acceptance.json`, result `PASS`, 11 steps. Screenshots `01-after-register.png` … `09-status-page-public.png` in the same directory. The test account was self-created for verification only (`awui_mx78o615`), so it is evidence, not a scored user account.
@@ -55,7 +61,7 @@ Earlier failures and fixes, preserved for reproducibility: asset decoding initia
 
 ## Scope boundary
 
-Verified: package build, guest-local install as the ordinary user, cold start, persisted restart, clean child shutdown, and all four core flows through the real browser against the running packaged backend. Not verified: launch through the Dopame desktop greeter/session UI (no ordinary-user password was available) and WebSocket-only Socket.IO transport. The four target flows used HTTP and polling and are within the verified boundary. The temporary QEMU/desktop helpers used for the test channel are not part of the delivered package.
+Verified: package build, default-checkout-safe archives (no LFS), guest-local install as the ordinary user, cold start, persisted restart, clean child shutdown, all four core flows through the real browser, and the Socket.IO HTTP-polling handshake. Not verified: launch through the Dopame desktop greeter/session UI (no ordinary-user password was available) and a WebSocket-only Socket.IO upgrade (the platform has no upgrade hook; polling is the verified transport). The temporary QEMU/desktop helpers used for the test channel are not part of the delivered package.
 
 ## Cleanup state
 

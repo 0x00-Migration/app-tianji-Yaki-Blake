@@ -1,8 +1,8 @@
 import { test, expect } from 'bun:test'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHandler, persistentSecret, verifyArchive, assembleArchive, TianjiRuntime } from './runtime'
+import { createHandler, persistentSecret, verifyArchive, assembleArchive, allowSocketPolling, TianjiRuntime } from './runtime'
 import { createHash } from 'node:crypto'
 
 test('persistent secret is random, stable, and rejects corrupted saved data', async () => {
@@ -46,6 +46,23 @@ test('numbered parts reassemble to the exact archive and reject corruption', asy
     await writeFile(join(dir, single), payload)
     await assembleArchive(dir, single, digest, 0, singleTarget)
     expect(await readFile(singleTarget)).toEqual(payload)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('socket transports fall back to HTTP polling on a runtime copy', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'tianji-socket-'))
+  try {
+    const wsDir = join(dir, 'dist/src/server/ws')
+    await mkdir(wsDir, { recursive: true })
+    await writeFile(join(wsDir, 'index.js'), "const io = new Server({ transports: ['websocket'] })")
+    const assetDir = join(dir, 'public/assets')
+    await mkdir(assetDir, { recursive: true })
+    await writeFile(join(assetDir, 'app.js'), 'lookup(`/${id}`,{transports:["websocket"],forceNew:!0})')
+    await writeFile(join(assetDir, 'other.css'), 'transports:["websocket"]')
+    await allowSocketPolling(dir)
+    expect(await readFile(join(wsDir, 'index.js'), 'utf8')).toContain("transports: ['polling', 'websocket']")
+    expect(await readFile(join(assetDir, 'app.js'), 'utf8')).toContain('transports:["polling","websocket"]')
+    expect(await readFile(join(assetDir, 'other.css'), 'utf8')).toBe('transports:["websocket"]')
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

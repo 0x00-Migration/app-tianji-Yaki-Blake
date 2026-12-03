@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
-import { chmod, copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
 
@@ -62,6 +62,30 @@ export async function persistentSecret(path: string): Promise<string> {
   const secret = (await readFile(path, 'utf8')).trim()
   if (!/^[a-f0-9]{96}$/.test(secret)) throw new Error('Invalid persisted JWT secret; preserve and inspect the private data directory')
   return secret
+}
+
+// acdev's fetch backend has no WebSocket upgrade hook, so Socket.IO cannot
+// complete a WebSocket handshake here. Enable HTTP polling on both sides;
+// polling requests are ordinary HTTP and pass through the fetch proxy.
+// Core features do not depend on Socket.IO, so a missing target only warns.
+export async function allowSocketPolling(app: string) {
+  const socketServer = join(app, 'dist/src/server/ws/index.js')
+  if (await exists(socketServer)) {
+    const source = await readFile(socketServer, 'utf8')
+    const wsOnly = "transports: ['websocket']"
+    const wsPolling = "transports: ['polling', 'websocket']"
+    if (source.includes(wsOnly)) await writeFile(socketServer, source.replace(wsOnly, wsPolling))
+    else if (!source.includes(wsPolling)) console.warn('[tianji] socket server transport patch target not found')
+  }
+  const assetDir = join(app, 'public/assets')
+  for (const name of await readdir(assetDir).catch(() => [] as string[])) {
+    if (!name.endsWith('.js')) continue
+    const path = join(assetDir, name)
+    const source = await readFile(path, 'utf8')
+    const wsOnly = 'transports:["websocket"]'
+    const wsPolling = 'transports:["polling","websocket"]'
+    if (source.includes(wsOnly)) await writeFile(path, source.replace(wsOnly, wsPolling))
+  }
 }
 
 export class TianjiRuntime {
@@ -208,6 +232,7 @@ export class TianjiRuntime {
     const geoPatched = 'try { lookup = await maxmind.open(libraryPath.geoPath); } catch { return; }'
     if (detectSource.includes(geoOriginal)) await writeFile(detectPath, detectSource.replace(geoOriginal, geoPatched))
     else if (!detectSource.includes(geoPatched)) throw new Error('Unexpected upstream geo lookup module')
+    await allowSocketPolling(app)
     this.phase = 'database'
     if (!(await exists(join(pgdata, 'PG_VERSION')))) {
       const temporary = `${pgdata}.init`
