@@ -9,7 +9,20 @@
   // icon: a freedesktop icon name (application-x-executable, accessories-calculator …) or an .svg / .png in the project (like "icon.svg"),
   // copied into the package at build time.
   "icon": "application-x-executable",
-  "entry": "index.html",
+  "entry": "/",
+  "public": "static",
+  "backend": {
+    "entry": "server.ts",
+    "port": 12345,
+    "files": [
+      "public/runtime/runtime-fixed-upstream.tar.gz",
+      "public/runtime/postgresql-16.4.0-linux-amd64.txz",
+      "public/runtime/node-v24.21.0-linux-x64.tar.xz",
+      "public/runtime/tianji-linux-native.tar.gz",
+      "public/runtime/private-openssl3.tar.gz",
+      "public/runtime/install.sh"
+    ]
+  },
   // capabilities: the system features the app uses. "fs": true gives the app's private folder and the folders the user
   // picks for it; name public places in fs.roots, and declaring one is what gives the app access to it:
   // "fs": { "roots": ["documents"] }

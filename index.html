@@ -2,21 +2,26 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <title>Tianji</title>
     <style>
       :root { color-scheme: light dark }
       body { margin: 0; padding: 32px; font: 15px/1.5 system-ui, sans-serif; color: #1f1d26; background: #f6f5fa }
-      h1 { margin: 0 0 8px; font-size: 22px }
-      @media (prefers-color-scheme: dark) {
-        body { color: #e8e6f0; background: #1f1d26 }
-      }
+      main { max-width: 720px; margin: auto; padding: 24px; border: 1px solid #d9d6e3; border-radius: 16px; background: color-mix(in srgb, Canvas 92%, transparent) }
+      h1 { margin: 0 0 8px; font-size: 24px }
+      #status { font-weight: 600 }
+      pre { overflow: auto; padding: 12px; border-radius: 10px; background: #eeecf3 }
+      @media (prefers-color-scheme: dark) { body { color: #e8e6f0; background: #1f1d26 } pre { background: #302d38 } }
     </style>
   </head>
   <body>
-    <h1>Tianji</h1>
-    <p data-i18n="intro"></p>
-    <p id="status"></p>
+    <main>
+      <h1>Tianji</h1>
+      <p data-i18n="intro"></p>
+      <p id="status" role="status" aria-live="polite"></p>
+      <pre id="details" aria-label="Runtime details"></pre>
+    </main>
     <script type="module" src="./src/main.js"></script>
   </body>
 </html>
