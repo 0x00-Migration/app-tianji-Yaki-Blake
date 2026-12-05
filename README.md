@@ -14,13 +14,13 @@ The upstream submodule stays at the pinned commit with a clean worktree. No upst
 
 ## Changes
 
-The adapter changes only the extracted runtime copy at first launch, never the checked-in upstream source. There is no separate `.patch` file in `patches/`; each adaptation is a targeted, idempotent edit applied to the versioned runtime under `ACDE_APP_DATA` by `runtime.ts`:
+The adapter changes only the extracted runtime copy at first launch, never the checked-in upstream source. There is no separate `.patch` file in `patches/`; each adaptation is a targeted, idempotent edit applied to the versioned runtime under `ACDE_APP_DATA` by `runtime.ts`. The corresponding repository commits are listed for each change so the evaluator can trace the patch source:
 
-- **Packaging**: the 253 MB upstream build is stored as three numbered `.partNN` files (each < 95 MB, under GitHub's single-file limit) and reassembled by SHA256-verified streaming at first launch. The other four archives are shipped as plain git blobs. No Git LFS is used, so a default checkout receives the real bytes the evaluator rebuilds from.
-- **MQ transport** (`runtime.ts`, `shared.js`): the fixed `tcp://127.0.0.1:12351` endpoint is replaced with an IPC endpoint under `ACDE_APP_SOCKETS`.
-- **Geo lookup** (`runtime.ts`, `detect.js`): a missing optional GeoLite2 database is skipped instead of failing startup.
-- **Socket.IO transport** (`runtime.ts`, `allowSocketPolling`): server and client `transports` are changed from `['websocket']` to `['polling', 'websocket']`. acdev's fetch backend has no WebSocket upgrade hook, so polling carries the realtime channel over ordinary HTTP through the proxy.
-- **HTTP listener**: a Node preload binds the HTTP listener to a random loopback port and records it; UDP reporting binds a random loopback port. No fixed shared port is used.
+- **Packaging**: the 253 MB upstream build is stored as three numbered `.partNN` files (each < 95 MB, under GitHub's single-file limit) and reassembled by SHA256-verified streaming at first launch. The other four archives are shipped as plain git blobs. No Git LFS is used, so a default checkout receives the real bytes the evaluator rebuilds from. **Patch source: commit `d59bbc5` plus the packaging changes through `ae4dd20`.**
+- **MQ transport** (`runtime.ts`, `shared.js`): the fixed `tcp://127.0.0.1:12351` endpoint is replaced with an IPC endpoint under `ACDE_APP_SOCKETS`. **Patch source: commit `8bfcf7f`.**
+- **Geo lookup** (`runtime.ts`, `detect.js`): a missing optional GeoLite2 database is skipped instead of failing startup. **Patch source: commit `8bfcf7f`.**
+- **Socket.IO transport** (`runtime.ts`, `allowSocketPolling`): server and client `transports` are changed from `['websocket']` to `['polling', 'websocket']`. acdev's fetch backend has no WebSocket upgrade hook, so polling carries the realtime channel over ordinary HTTP through the proxy. **Patch source: commit `8bfcf7f`.**
+- **HTTP listener**: a Node preload binds the HTTP listener to a random loopback port and records it; UDP reporting binds a random loopback port. No fixed shared port is used. **Patch source: commit `8bfcf7f`.**
 
 ## Services
 
@@ -75,7 +75,7 @@ All 11 were called through `acdev action` against a real upstream Tianji server 
 
 ## AI tools
 
-Assembly and adaptation were performed with an AI coding assistant in a conversation-driven workflow. No AI/LLM API key or third-party service is used by the app at runtime.
+- 编码与排障：DeepSeek Harness（DSH）作为主会话框架，配合 AI coding assistant 做代码生成、测试和推理。
 
 ## Verification
 
