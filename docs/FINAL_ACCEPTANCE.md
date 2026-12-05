@@ -1,6 +1,6 @@
 # Tianji for Dopame OS — Final Acceptance
 
-Date: 2026-12-03. Environment: Dopame OS 2026.11.22 x86_64 guest under QEMU TCG, host Windows with Bun 1.4.5 and acdev 1.2.3. Project source: `D:\start hunter\app-tianji-Yaki-Blake`. All tools and temporary evidence live under `F:\devenv`. No commit or push was made.
+Date: 2026-12-03 (acceptance baseline), 2026-12-05 (actions addition). Environment: Dopame OS 2026.11.22 x86_64 guest under QEMU TCG, host Windows with Bun 1.4.5 and acdev 1.2.3. Project source: `D:\start hunter\app-tianji-Yaki-Blake`. All tools and temporary evidence live under `F:\devenv`. As of 2026-12-05 the baseline was committed as `8bfcf7f08d85e9706bafa5d74dc2b61f4f94aed4` and pushed to `origin/main`; the GitHub Actions `check` run for that commit completed with `success` (https://github.com/0x00-Migration/app-tianji-Yaki-Blake/actions/runs/47134338488/job/144352208326). The actions addition below is local work at the time of writing and is not yet committed.
 
 ## Fixed inputs and hashes
 
@@ -12,13 +12,14 @@ Date: 2026-12-03. Environment: Dopame OS 2026.11.22 x86_64 guest under QEMU TCG,
 | Built backend | `.acde/backend/server.js`, SHA256 `8f81a37ea1804c04e13d030ea487a28bd08d8d96c83e5ed2aa526242dc6d32cc` |
 
 Packaging note: the 253 MB upstream archive is stored as three numbered `.partNN` files (94,371,840 / 94,371,840 / 65,081,553 bytes; each < 95 MB) reassembled and SHA256-verified at first launch. The other four archives are plain git blobs. No Git LFS is used: GitHub API confirms every archive has `git_lfs: null` with real byte sizes, and `.gitattributes` is absent, so the evaluator's default checkout (no LFS smudge) receives usable bytes. This replaced an earlier pointer-based build whose default checkout failed with `smudge filter lfs failed`.
+
 | UI asset | `/assets/index-L3jf6k6m.js`, 7,492,172 bytes, SHA256 `912e52881df2f44cb23cb7093b50f3629eecaade36a17fb585352fe6b835d916` |
 
 Archives shipped through `backend.files`: `runtime-fixed-upstream.tar.gz` (`9aeb884c…`), `postgresql-16.4.0-linux-amd64.txz` (`d24cafae…`), `node-v24.21.0-linux-x64.tar.xz` (`44777075…`), `tianji-linux-native.tar.gz` (`64e4ee35…`), `private-openssl3.tar.gz` (`03426b00…`), plus `install.sh` (`f9790b8f…`). Full digests are in `D:\start hunter\app-tianji-Yaki-Blake\runtime.ts:8-18`.
 
 ## Host gates
 
-- `bun test server.test.ts`: 7 pass, 0 fail, 32 assertions (adds part reassembly and Socket.IO polling patch tests).
+- `bun test server.test.ts`: 8 pass, 0 fail, 54 assertions (adds part reassembly, Socket.IO polling patch, and actions injection/handler-parity tests).
 - `acdev check --platform linux`: `ok: tianji, app`; `ok: linux (session, desktop, standalone): every required capability is there`.
 - `acdev build`: `built app tianji into .acde`. The SDK-reference and 304 MB backend warnings are non-blocking and documented in the README.
 
@@ -59,10 +60,32 @@ Ran Playwright Core 1.65.2 with installed Chrome against the packaged backend ru
 
 Earlier failures and fixes, preserved for reproducibility: asset decoding initially failed with `ERR_CONTENT_DECODING_FAILED` because Bun transparently decompressed upstream responses while the encoding headers remained; the proxy now requests `identity` and strips framing headers. The tracker needs a real HTTP origin — `page.setContent` did not fire it, so the local test-page server was added. The final selector set uses `input[name="name"]`/`input[name="domain"]` for website and Ant Design select for monitor type.
 
+## Manager AI actions (added 2026-12-05)
+
+The app declares 11 actions in `acde.config.jsonc` and registers a handler for each in the inline module injected into the SPA HTML shell by `runtime.ts` (`injectActions` in `runtime.ts`, handlers in `actions.ts`). A handler calls Tianji's own HTTP API, reusing the page session cookie or an explicit `Authorization: Bearer` token, so an action operates on the same data as the browser UI. acdev 1.2.3 supports this mechanism; the earlier note that actions were pending a future release is obsolete.
+
+| Action | Core flow | Test data | Expected result |
+| --- | --- | --- | --- |
+| `register_account` | Register/login | random username/password | userId, workspaceId, 30-day token |
+| `login` | Register/login | the same account | account info, workspace, fresh token |
+| `list_websites` | Website | workspaceId | website list (id, name, domain, shareId) |
+| `create_website` | Website | name, domain `127.0.0.1` | created website id |
+| `report_visit` | Visit ingest | websiteId, `/chain-visit` | HTTP 200 plus a session token |
+| `get_website_stats` | Visit ingest | websiteId, 24-hour window | pageviews=1, visitors=1, one series point |
+| `list_monitors` | HTTP monitor | workspaceId | monitor list |
+| `create_monitor` | HTTP monitor | name, `http://127.0.0.1:18080/api/health` | created monitor id |
+| `trigger_monitor` | HTTP monitor | monitorId | measured value=1, up=true |
+| `create_status_page` | Status page | title, slug, monitorIds | page id and `/status/<slug>` |
+| `get_status_page` | Status page | slug | title, monitor list, uptime=100% |
+
+Verification: `acdev check --platform linux` and `acdev build` both pass and `.acde/package.json` carries all 11 declarations. The unit suite asserts that the injected script is inline, that it registers `acde:actions`, and that the declared and registered action names are the same set. Live evidence `F:\devenv\tianji-vm-work\actions-live.json` records 12 `acdev action tianji-act <name>` calls (the 11 actions, with `list_websites` called before and after creation) all returning exit 0 and `ok: true`, against a real upstream Tianji server and PostgreSQL. HTTP-contract evidence `F:\devenv\tianji-vm-work\actions-contract.json` records the same paths and payloads called directly against upstream; it also caught and fixed one real defect: `monitor.trigger` over OpenAPI returns 415 unless an empty JSON body is sent.
+
+Two honest limits: (1) the live action calls used a headless probe app that imports the very same `actions.ts` and injects through the same `injectActions` code, because the packaged runtime needs Dopame Linux to start; the action handlers themselves are plain HTTP and not Linux-specific. (2) acdev's own renderer cannot load the 7.49 MB SPA JS asset served over HTTP (`module http://acde.local/assets/index-L3jf6k6m.js is not a local file`). The inline actions module does load (`[tianji] registered 11 actions`), so actions are callable through `acdev action` / the manager, but page rendering in acdev's renderer is not claimed here. Browser UI acceptance remains the real-Chrome run documented above.
+
 ## Scope boundary
 
 Verified: package build, default-checkout-safe archives (no LFS), guest-local install as the ordinary user, cold start, persisted restart, clean child shutdown, all four core flows through the real browser, and the Socket.IO HTTP-polling handshake. Not verified: launch through the Dopame desktop greeter/session UI (no ordinary-user password was available) and a WebSocket-only Socket.IO upgrade (the platform has no upgrade hook; polling is the verified transport). The temporary QEMU/desktop helpers used for the test channel are not part of the delivered package.
 
 ## Cleanup state
 
-The final-install verification used a private data dir and socket dir, which can be removed with a root QGA call. The UI test-page server and devd tunnel are host-side helpers and should be stopped after evidence collection. No base-image, system service, user password, global PATH, or git remote state was changed for acceptance. No commit or push was made.
+The final-install verification used a private data dir and socket dir, which can be removed with a root QGA call. The UI test-page server and devd tunnel are host-side helpers and should be stopped after evidence collection. No base-image, system service, user password, global PATH, or git remote state was changed for acceptance.

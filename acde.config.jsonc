@@ -38,5 +38,303 @@
   // requests: the private requests the app accepts (another app calls open('my-app', { kind: '<name>' }));
   // schemes: the URL schemes whose links it opens (lower case, without the colon).
   "requests": [],
-  "schemes": []
+  "schemes": [],
+  // actions: operations an agent (the manager AI) and the system can ask of this app. The page answers each one
+  // with acde:actions handle(name, handler); the handlers live in src/actions.js, injected into the upstream UI
+  // shell by runtime.ts. Each action maps to one of the four core flows this package must support.
+  "actions": [
+    {
+      "name": "register_account",
+      "description": "Register a Tianji account and return the workspace and API token. The first account created becomes the system administrator.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "minLength": 1, "description": "Login name for the new account" },
+          "password": { "type": "string", "minLength": 1, "description": "Password for the new account" }
+        },
+        "required": ["username", "password"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string" },
+          "username": { "type": "string" },
+          "role": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "workspaceName": { "type": "string" },
+          "token": { "type": "string", "description": "JWT for the new account, valid 30 days" }
+        },
+        "required": ["userId", "username", "workspaceId"]
+      }
+    },
+    {
+      "name": "login",
+      "description": "Log in with a username and password and return the account, its current workspace and a fresh API token.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "username": { "type": "string", "minLength": 1 },
+          "password": { "type": "string", "minLength": 1 }
+        },
+        "required": ["username", "password"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string" },
+          "username": { "type": "string" },
+          "role": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "workspaceName": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["userId", "username", "workspaceId"]
+      }
+    },
+    {
+      "name": "list_websites",
+      "description": "List the websites in a workspace, with id, name, domain and the share id used by the tracker.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": { "type": "string", "description": "Workspace to read; defaults to the current workspace of the token" },
+          "token": { "type": "string", "description": "API token; defaults to the token of the page session" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "websites": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "domain": { "type": "string" },
+                "shareId": { "type": "string" }
+              }
+            }
+          }
+        },
+        "required": ["websites"]
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create_website",
+      "description": "Create a website in a workspace. The returned id is what the tracker reports visits for.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "description": "Display name of the website" },
+          "domain": { "type": "string", "minLength": 1, "description": "Domain tracked, for example 127.0.0.1 or example.com" },
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["name", "domain"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "domain": { "type": "string" },
+          "workspaceId": { "type": "string" }
+        },
+        "required": ["id", "workspaceId"]
+      }
+    },
+    {
+      "name": "report_visit",
+      "description": "Report one page visit for a website, exactly as the browser tracker does, and return the created session token.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "websiteId": { "type": "string", "description": "Website id returned by create_website" },
+          "url": { "type": "string", "description": "Page path visited, for example /hello" },
+          "title": { "type": "string" },
+          "hostname": { "type": "string", "description": "Domain the visit came from; defaults to the website domain" },
+          "referrer": { "type": "string" },
+          "language": { "type": "string" },
+          "screen": { "type": "string" }
+        },
+        "required": ["websiteId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "number" },
+          "token": { "type": "string" }
+        },
+        "required": ["status"]
+      }
+    },
+    {
+      "name": "get_website_stats",
+      "description": "Read the visit counters of a website: pageviews, visitors and the pageview series used by the dashboard.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "websiteId": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" },
+          "from": { "type": "string", "description": "ISO start time; defaults to 24 hours ago" },
+          "to": { "type": "string", "description": "ISO end time; defaults to now" }
+        },
+        "required": ["websiteId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "pageviews": { "type": "number" },
+          "visitors": { "type": "number" },
+          "sessions": { "type": "number" },
+          "series": {
+            "type": "array",
+            "items": { "type": "object", "properties": { "x": { "type": "string" }, "y": { "type": "number" } } }
+          }
+        },
+        "required": ["pageviews", "visitors"]
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "list_monitors",
+      "description": "List the HTTP monitors of a workspace with id, name, type, active flag and the last measured value.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "monitors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "type": { "type": "string" },
+                "active": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "required": ["monitors"]
+      },
+      "annotations": { "readOnly": true }
+    },
+    {
+      "name": "create_monitor",
+      "description": "Create an HTTP uptime monitor for a URL. Returns the monitor id and the payload that was stored.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "minLength": 1, "description": "HTTP or HTTPS URL to check" },
+          "interval": { "type": "number", "description": "Seconds between checks, 5 to 10000; default 20" },
+          "method": { "type": "string", "description": "HTTP method, default get" },
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["name", "url"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "workspaceId": { "type": "string" }
+        },
+        "required": ["id", "workspaceId"]
+      }
+    },
+    {
+      "name": "trigger_monitor",
+      "description": "Run a monitor now instead of waiting for its interval, then return the fresh measurement.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "monitorId": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["monitorId"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "monitorId": { "type": "string" },
+          "value": { "type": "number", "description": "Measured response time in ms; -1 means down" },
+          "up": { "type": "boolean" }
+        },
+        "required": ["monitorId"]
+      }
+    },
+    {
+      "name": "create_status_page",
+      "description": "Create a public status page that shows monitors, and return the slug and the public URL.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": "string", "description": "URL slug: a-z, 0-9 and single dashes" },
+          "monitorIds": { "type": "array", "items": { "type": "string" }, "description": "Monitors shown on the page" },
+          "description": { "type": "string" },
+          "workspaceId": { "type": "string" },
+          "token": { "type": "string" }
+        },
+        "required": ["title", "slug"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "slug": { "type": "string" },
+          "title": { "type": "string" },
+          "url": { "type": "string", "description": "Public status page path" }
+        },
+        "required": ["id", "slug"]
+      }
+    },
+    {
+      "name": "get_status_page",
+      "description": "Read a public status page by slug: title, monitor list and the uptime summary of each monitor.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "slug": { "type": "string" }
+        },
+        "required": ["slug"]
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "slug": { "type": "string" },
+          "title": { "type": "string" },
+          "type": { "type": "string" },
+          "monitors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "name": { "type": "string" },
+                "up": { "type": "boolean" },
+                "uptime": { "type": "number" }
+              }
+            }
+          }
+        },
+        "required": ["slug"]
+      },
+      "annotations": { "readOnly": true }
+    }
+  ]
 }

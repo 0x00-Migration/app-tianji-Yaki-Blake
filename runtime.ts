@@ -3,6 +3,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { chmod, copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { dirname, join } from 'node:path'
+import { actionsScript } from './actions'
 
 type Child = ReturnType<typeof Bun.spawn>
 // The large upstream archive exceeds GitHub's 100 MB single-file limit, so it is
@@ -315,6 +316,19 @@ export class TianjiRuntime {
   }
 }
 
+// The manager AI calls the app through `acde:actions`, which only exists in a page. The upstream UI is a prebuilt
+// SPA, so the handlers are injected as one inline module script into the HTML shell the backend serves. The script
+// must be inline: acdev's renderer refuses to import a module served over HTTP ("is not a local file").
+export function injectActions(html: string, script = actionsScript): string {
+  if (html.includes('data-tianji-actions')) return html
+  const tag = `<script type="module" data-tianji-actions>${script}</script>`
+  for (const anchor of ['</body>', '</html>']) {
+    const index = html.lastIndexOf(anchor)
+    if (index !== -1) return html.slice(0, index) + tag + html.slice(index)
+  }
+  return html + tag
+}
+
 export function createHandler(runtime: Pick<TianjiRuntime, 'start' | 'status' | 'healthy' | 'port'>) {
   return async (request: Request): Promise<Response> => {
     void runtime.start().catch(() => { /* status retains the actionable startup failure */ })
@@ -353,6 +367,13 @@ export function createHandler(runtime: Pick<TianjiRuntime, 'start' | 'status' | 
           responseHeaders.set('location', destination.href)
           return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders })
         }
+      }
+      // Only the HTML shell gets the actions module; assets and API responses pass through untouched.
+      const contentType = responseHeaders.get('content-type') ?? ''
+      if (request.method === 'GET' && contentType.includes('text/html')) {
+        const html = await response.text()
+        responseHeaders.delete('content-length')
+        return new Response(injectActions(html), { status: response.status, statusText: response.statusText, headers: responseHeaders })
       }
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers: responseHeaders })
     } catch { return Response.json({ error: 'upstream_connection_failed' }, { status: 502 }) }

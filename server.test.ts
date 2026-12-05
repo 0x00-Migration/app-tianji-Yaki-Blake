@@ -2,7 +2,8 @@ import { test, expect } from 'bun:test'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHandler, persistentSecret, verifyArchive, assembleArchive, allowSocketPolling, TianjiRuntime } from './runtime'
+import { createHandler, persistentSecret, verifyArchive, assembleArchive, allowSocketPolling, injectActions, TianjiRuntime } from './runtime'
+import { actionsScript } from './actions'
 import { createHash } from 'node:crypto'
 
 test('persistent secret is random, stable, and rejects corrupted saved data', async () => {
@@ -104,7 +105,10 @@ test('proxy preserves HTML assets cookies method bodies and redirects at origina
     status: async () => ({ phase: 'ready', ready: true, upstream: { started: true }, database: { started: true } }) })
   try {
     const html = await handler(new Request('https://app.example/'))
-    expect(await html.text()).toContain('src="/asset.js"')
+    const shell = await html.text()
+    expect(shell).toContain('src="/asset.js"')
+    expect(shell).toContain('data-tianji-actions')
+    expect(shell.trimEnd().endsWith('</html>')).toBe(true)
     expect((await handler(new Request('https://app.example/asset.js'))).headers.get('content-type')).toBe('text/javascript')
     const redirect = await handler(new Request('https://app.example/redirect'))
     expect(redirect.status).toBe(302)
@@ -122,4 +126,22 @@ test('proxy preserves HTML assets cookies method bodies and redirects at origina
     const posted = await handler(new Request('https://app.example/post', { method: 'POST', body: 'payload', headers: { cookie: 'session=fixture' } }))
     expect(await posted.json()).toEqual({ body: 'payload', cookie: 'session=fixture', host: 'app.example', proto: 'https' })
   } finally { upstream.stop(true) }
+})
+
+test('injected actions module registers every declared action and stays inline', async () => {
+  const html = injectActions('<!doctype html><html><body><div id="root"></div></body></html>')
+  expect(html).toContain('<script type="module" data-tianji-actions>')
+  expect(html.trimEnd().endsWith('</body></html>')).toBe(true)
+  expect(injectActions(html)).toBe(html)
+  // The script must be self-contained: it may not be served as its own module, which acdev's renderer refuses.
+  expect(actionsScript).not.toContain('</script>')
+  expect(actionsScript).toContain("await import('acde:actions')")
+  expect(actionsScript).toContain('/open/register')
+  expect(actionsScript).toContain('/api/website/send')
+  // The declared actions in acde.config.jsonc and the registered handlers must be the same set.
+  const config = await readFile(join(import.meta.dir, 'acde.config.jsonc'), 'utf8')
+  const declared = [...config.matchAll(/^\s{6}"name": "([a-z0-9_]+)",?$/gm)].map(match => match[1])
+  expect(declared.length).toBe(11)
+  for (const name of declared) expect(actionsScript).toContain(`${name}: (args)`)
+  expect([...actionsScript.matchAll(/^    ([a-z0-9_]+): \(args\) =>/gm)].map(match => match[1]).sort()).toEqual([...declared].sort())
 })

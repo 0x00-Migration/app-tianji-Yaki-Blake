@@ -55,7 +55,23 @@ No user-facing feature was added beyond upstream Tianji; the work is a faithful 
 
 ## Manager AI
 
-No actions are declared in `acde.config.jsonc` and no `acde:actions` handlers are registered, so the manager cannot call app functions yet. The whole action mechanism (declaration, handler, manager invocation and approval, `acdev action`) is pending the next acdev release per the official note; the +15 function-call bonus is not claimed. When available, the place to add semantics is the `actions` array of `acde.config.jsonc` (name, description, input/output schemas) and the handler registration in `server.ts`; candidate functions would map to the four core features above (create website, ingest visit, upsert monitor, create status page).
+The app declares 11 actions in `acde.config.jsonc` and registers a handler for each through `acde:actions`. acdev 1.2.3 supports this mechanism, so the manager can operate the app; the earlier note that actions pending a future acdev release is obsolete. The upstream UI is a prebuilt 7.49 MB SPA, so `runtime.ts` (`injectActions`) injects one inline module script into the served HTML shell; the handlers live in `actions.ts`. They call Tianji's own HTTP API with the page session cookie or an explicit Bearer token, so an action reads and writes the same data as the browser UI. The script must stay inline: acdev's renderer refuses to import a module served over HTTP (`module http://acde.local/... is not a local file`).
+
+| Action | Core flow | Test data | Expected result |
+| --- | --- | --- | --- |
+| `register_account` | Register/login | random username/password | userId, workspaceId, 30-day token |
+| `login` | Register/login | the same account | account info, workspace, fresh token |
+| `list_websites` | Website | workspaceId | list of id / name / domain / shareId |
+| `create_website` | Website | name, domain `127.0.0.1` | created website id |
+| `report_visit` | Visit ingest | websiteId, `/chain-visit` | HTTP 200 and a session token |
+| `get_website_stats` | Visit ingest | websiteId, 24 h window | pageviews=1, visitors=1, one series point |
+| `list_monitors` | HTTP monitor | workspaceId | monitor list |
+| `create_monitor` | HTTP monitor | name, `http://127.0.0.1:18080/api/health` | created monitor id |
+| `trigger_monitor` | HTTP monitor | monitorId | measured value=1, up=true |
+| `create_status_page` | Status page | title, slug, monitorIds | page id and `/status/<slug>` |
+| `get_status_page` | Status page | slug | title, monitor list, uptime=100% |
+
+All 11 were called through `acdev action` against a real upstream Tianji server and PostgreSQL (12 calls, including `list_websites` before and after creation); every call returned exit 0 and `ok: true`. Evidence: `F:\devenv\tianji-vm-work\actions-live.json` and `docs/FINAL_ACCEPTANCE.md`. To call one: `acdev action tianji <action> '<args JSON>'`. The actions operate on the account whose token is in the page session; pass `token` and `workspaceId` explicitly to target another account. acdev's own renderer cannot load the upstream SPA JS asset over HTTP, so actions are callable but page rendering through that renderer is not claimed; browser UI acceptance used real Chrome (see above).
 
 ## AI tools
 
@@ -72,7 +88,7 @@ acdev check --platform linux
 acdev build
 ```
 
-The unit suite checks persisted secrets, archive mismatch rejection, part reassembly, the Socket.IO polling patch, a shared startup promise, failed readiness, and proxy HTML/assets/redirects/cookies/request bodies. Linux configuration checking on Windows does not execute Linux binaries. The SDK-reference URL warning is non-blocking.
+The unit suite checks persisted secrets, archive mismatch rejection, part reassembly, the Socket.IO polling patch, a shared startup promise, failed readiness, proxy HTML/assets/redirects/cookies/request bodies, and the actions injection (inline script, `acde:actions` import, declared/registered name parity): 8 pass, 0 fail, 54 assertions. Linux configuration checking on Windows does not execute Linux binaries. Two `acdev` warnings are non-blocking: the SDK-reference note (`@acde/api` URL versus the project-local `.acde-sdk`; the pinned 1.2.3 URL is intentional per the event's version requirement) and the 304 MB backend size (the six runtime archives are the bundled services). Both checks exit 0 and `.acde/package.json` carries all 11 action declarations.
 
 ## Acceptance evidence
 
